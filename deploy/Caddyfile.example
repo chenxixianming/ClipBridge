@@ -1,0 +1,5 @@
+# Replace this domain, point its DNS to your server and install Caddy there.
+# Keep the Go service bound to localhost; do not expose port 8787 publicly.
+clipboard.example.com {
+    reverse_proxy 127.0.0.1:8787
+}

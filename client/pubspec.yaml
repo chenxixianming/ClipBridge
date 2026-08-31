@@ -1,0 +1,31 @@
+name: clipbridge
+description: 同账号跨设备共享剪贴板，每台设备最近十条。
+publish_to: none
+version: 0.2.0+2
+
+environment:
+  sdk: ^3.13.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  cryptography: ^2.9.0
+  flutter_secure_storage: ^11.0.0
+  hotkey_manager: ^0.2.3
+  window_manager: ^0.5.1
+  tray_manager: ^0.5.2
+
+dev_dependencies:
+  integration_test:
+    sdk: flutter
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/tray.png
+    - assets/tray.ico

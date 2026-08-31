@@ -1,0 +1,151 @@
+name: Package LAN release
+on:
+  push:
+    tags:
+      - 'v*-lan.*'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - run: go test -race ./...
+        working-directory: server
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.2'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+        working-directory: client
+      - run: flutter analyze
+        working-directory: client
+      - run: flutter test
+        working-directory: client
+      - run: flutter build windows --release
+        working-directory: client
+      - name: Build bundled LAN server
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $env:CGO_ENABLED = '0'
+          go -C server build -trimpath -ldflags="-s -w" -o ../dist/clipbridge-server-lan-windows-x64.exe .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Include Microsoft app-local runtime
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
+          if (-not $crt) { throw 'VC++ redistributable directory not found' }
+          Copy-Item "$($crt.FullName)\*.dll" client/build/windows/x64/runner/Release/
+      - name: Build installer
+        shell: pwsh
+        run: |
+          choco install nsis --no-progress -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" deploy/windows-installer.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke-test installation and LAN service
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP 'ClipBridgeInstalled'
+          $p = Start-Process dist/ClipBridge-0.2.0-windows-x64-setup.exe -ArgumentList @('/S', "/D=$install") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Installer failed' }
+          if (-not (Test-Path "$install\clipbridge.exe")) { throw 'Client not installed' }
+          $env:CLIPBRIDGE_LAN_ADDR = '127.0.0.1:18788'
+          $outLog = Join-Path $env:RUNNER_TEMP 'lan-stdout.log'
+          $errLog = Join-Path $env:RUNNER_TEMP 'lan-stderr.log'
+          $server = Start-Process powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$install\start-lan-server.ps1`"", '-NoPause') -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+          try {
+            $healthy = $false
+            for ($i = 0; $i -lt 20; $i++) {
+              try { $healthy = (Invoke-RestMethod http://127.0.0.1:18788/healthz -TimeoutSec 2).ok; if ($healthy) { break } } catch {}
+              if ($server.HasExited) { break }
+              Start-Sleep -Milliseconds 500
+            }
+            if (-not $healthy) {
+              Get-Content $outLog, $errLog
+              throw 'Installed server failed health check'
+            }
+            $acl = Get-Acl (Join-Path $env:LOCALAPPDATA 'ClipBridgeLAN')
+            if (-not $acl.AreAccessRulesProtected) { throw 'LAN data directory inherits untrusted access' }
+            $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            foreach ($rule in $acl.Access) {
+              $principal = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+              if ($principal -notin @($sid, 'S-1-5-18')) { throw 'Unexpected LAN data directory access rule' }
+            }
+          } finally { if (-not $server.HasExited) { taskkill /PID $server.Id /T /F | Out-Null } }
+          $p = Start-Process "$install\Uninstall.exe" -ArgumentList '/S' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw 'Uninstaller failed' }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-installer
+          path: dist/ClipBridge-0.2.0-windows-x64-setup.exe
+          if-no-files-found: error
+
+  publish:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify locally built signed Android and Debian packages
+        working-directory: release-input
+        run: sha256sum --check SHA256SUMS.txt
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-installer
+          path: release-input
+      - name: Collect release files
+        run: |
+          cp docs/USER_GUIDE.md release-input/USER_GUIDE.md
+          cp docs/RELEASE_NOTES.md release-input/RELEASE_NOTES.md
+          cd release-input
+          sha256sum *.apk *.deb *.exe USER_GUIDE.md RELEASE_NOTES.md > SHA256SUMS.txt
+      - name: Upload verified release assets
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const tag = context.ref.replace('refs/tags/', '');
+            const common = {owner: context.repo.owner, repo: context.repo.repo};
+            let release;
+            try {
+              release = (await github.rest.repos.getReleaseByTag({...common, tag})).data;
+              if (!release.draft) throw new Error('Published release already exists; use a new tag');
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              release = (await github.rest.repos.createRelease({
+                ...common, tag_name: tag, name: 'ClipBridge 0.2.0 LAN preview',
+                draft: true, prerelease: true,
+                body: fs.readFileSync('docs/RELEASE_NOTES.md', 'utf8')
+              })).data;
+            }
+            const names = ['ClipBridge-0.2.0-android.apk', 'ClipBridge-0.2.0-debian13-amd64.deb',
+              'ClipBridge-0.2.0-windows-x64-setup.exe', 'USER_GUIDE.md', 'RELEASE_NOTES.md', 'SHA256SUMS.txt'];
+            const existing = await github.paginate(github.rest.repos.listReleaseAssets, {...common, release_id: release.id});
+            for (const name of names) {
+              const old = existing.find(a => a.name === name);
+              if (old) await github.rest.repos.deleteReleaseAsset({...common, asset_id: old.id});
+              const data = fs.readFileSync(path.join('release-input', name));
+              await github.rest.repos.uploadReleaseAsset({...common, release_id: release.id, name, data,
+                headers: {'content-type': 'application/octet-stream', 'content-length': data.length}});
+            }
+            await github.rest.repos.updateRelease({...common, release_id: release.id, draft: false, prerelease: true});

@@ -1,0 +1,8 @@
+<schemalist>
+  <schema id="org.gnome.shell.extensions.clipbridge" path="/org/gnome/shell/extensions/clipbridge/">
+    <key name="show-panel" type="as">
+      <default>['&lt;Control&gt;&lt;Alt&gt;v']</default>
+      <summary>Open the shared clipboard</summary>
+    </key>
+  </schema>
+</schemalist>

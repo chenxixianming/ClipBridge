@@ -1,0 +1,88 @@
+name: Check and build
+on:
+  push:
+    branches:
+      - '**'
+    paths:
+      - 'client/**'
+      - 'server/**'
+      - '.github/workflows/check.yml'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - run: go test -race -v ./...
+        working-directory: server
+
+  client:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux
+            output: client/build/linux/x64/release/bundle/
+          - os: windows-latest
+            target: windows
+            output: client/build/windows/x64/runner/Release/
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.2'
+          channel: stable
+          cache: true
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libkeybinder-3.0-dev libayatana-appindicator3-dev
+      - run: flutter pub get
+        working-directory: client
+      - run: flutter analyze
+        working-directory: client
+      - run: flutter test
+        working-directory: client
+      - run: flutter build ${{ matrix.target }} --release
+        working-directory: client
+      - uses: actions/upload-artifact@v7
+        with:
+          name: clipbridge-${{ matrix.target }}
+          path: ${{ matrix.output }}
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.2'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+        working-directory: client
+      - run: flutter build apk --debug
+        working-directory: client
+      - uses: actions/upload-artifact@v7
+        with:
+          name: clipbridge-android-debug
+          path: client/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error

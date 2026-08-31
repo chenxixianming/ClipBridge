@@ -1,0 +1,14 @@
+services:
+  server:
+    build: ./server
+    restart: unless-stopped
+    read_only: true
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      CLIPBRIDGE_REGISTRATION: "${CLIPBRIDGE_REGISTRATION:-open}"
+    volumes:
+      - clipboard-data:/data
+
+volumes:
+  clipboard-data:

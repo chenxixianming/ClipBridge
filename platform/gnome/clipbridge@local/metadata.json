@@ -1,0 +1,8 @@
+{
+  "uuid": "clipbridge@local",
+  "name": "ClipBridge Companion",
+  "description": "Clipboard events and a global shortcut for the ClipBridge desktop app. Sends text only to an authenticated localhost bridge while synchronization is enabled.",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
+  "settings-schema": "org.gnome.shell.extensions.clipbridge",
+  "version": 1
+}
