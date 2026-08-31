@@ -1,0 +1,2 @@
+f7904af5baadd6c31cd13b15c9828419ac98cc3145d4485cd8244f4830288ba8  ClipBridge-0.2.0-android.apk
+7590b948582f969e1ec69e73c64f4b0a3437d35ffc40a45bddfbda529b20cd05  ClipBridge-0.2.0-debian13-amd64.deb
