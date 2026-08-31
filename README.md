@@ -11,7 +11,7 @@
 - [版本说明](docs/RELEASE_NOTES.md) · [开发与打包](docs/BUILDING.md) · [协议与安全边界](docs/PROTOCOL.md)
 - [本版验证记录与签名/文件摘要](docs/VERIFICATION.md)
 
-如果仓库是私有的，下载 Releases 需要仓库权限；管理员也可以直接转发安装包与校验文件。不会为了分发安装包自动公开整个源码仓库或历史。
+本仓库及发行下载公开可访问，无需申请仓库权限。请从上面的发行页下载正式安装包，Actions 中的 Android Debug 包仅用于开发测试。
 
 ## 功能和边界
 
